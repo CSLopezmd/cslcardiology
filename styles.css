@@ -150,6 +150,8 @@ dl.hours dt{text-align:right;font-weight:600}dl.hours dd{margin:0;text-align:lef
   .doc-photo img{max-height:560px}
 }
 @media (max-width:520px){
+  .legal{padding-left:12px;padding-right:12px}
+  .bbb-seal{position:static;display:block;margin:8px auto 0;transform:none;width:36px}
   body{padding-bottom:56px}
   .hdr{gap:8px}
   .brand img{height:44px}
