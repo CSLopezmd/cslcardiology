@@ -132,8 +132,9 @@ dl.hours dt{text-align:right;font-weight:600}dl.hours dd{margin:0;text-align:lef
 .site-footer address{display:inline}
 .site-footer .sep{opacity:.5;margin:0 .35em}
 .fline{border-bottom:1px solid rgba(255,255,255,.25);padding-bottom:8px;margin-bottom:8px}
-.legal{font-size:.74rem;color:#bdbdbd;max-width:980px;margin:0 auto}
+.legal{position:relative;font-size:.74rem;color:#bdbdbd;max-width:980px;margin:0 auto;padding-left:70px;padding-right:70px}
 .legal strong{color:#fff}
+.bbb-seal{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:50px;height:auto}
 .callbar{display:none}
 
 @media (max-width:900px){
