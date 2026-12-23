@@ -113,133 +113,247 @@
     function size() { W = window.innerWidth; H = window.innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
     size();
 
-    var COLORS = ['#f2c14e', '#ffd97a', '#c8102e', '#e63950', '#ffffff', '#f5e6c8', '#ffe9b0', '#1f3a6e'];
-    var LAUNCH = 450;          // phase 1: rockets shoot up (ms)
-    var DUR = 2900;            // everything gone by ~2.9s
-    var FADE_START = 2050;     // hearts + sparkles begin to dissipate
-    var parts = [], hearts = [], rockets = [];
-    var scale = Math.min(1.15, Math.max(0.7, Math.min(W, H) / 750));
+    var DUR = 5800;            // everything removed by ~5.8s
+    var mobile = W < 520;
+    var scale = Math.min(1.2, Math.max(0.62, Math.min(W / 1000, H / 700) * 1.15));
 
-    function burst(x, y) {
-      // warm sparkle spray with trails
-      var n = 46;
+    // red, yellow, gold only
+    var PALETTES = {
+      red:    { main: '#e0102f', hot: '#ff6b7f', tip: '#ffd2a1', glow: 'rgba(224,16,47,', halo: 'rgba(255,80,100,' },
+      yellow: { main: '#ffd21f', hot: '#fff07a', tip: '#fffbd6', glow: 'rgba(255,210,31,', halo: 'rgba(255,225,90,' },
+      gold:   { main: '#e8a92a', hot: '#ffd98a', tip: '#fff1c9', glow: 'rgba(232,169,42,', halo: 'rgba(255,205,110,' }
+    };
+
+    // 7 rockets, one after another: launch, trail up ~0.5s, explode
+    // burst spots spread around "Happy New Year 2027!"
+    var spots = mobile
+      ? [[0.22, 0.16], [0.78, 0.15], [0.50, 0.29], [0.18, 0.66], [0.82, 0.67], [0.30, 0.80], [0.72, 0.80]]
+      : [[0.15, 0.27], [0.85, 0.27], [0.50, 0.22], [0.22, 0.68], [0.78, 0.68], [0.35, 0.24], [0.66, 0.80]];
+    var colors = ['red', 'gold', 'yellow', 'gold', 'red', 'yellow', 'gold'];
+    var launches = [0, 600, 1200, 1800, 2400, 3000, 3600];
+    var flights = [500, 520, 490, 530, 500, 520, 510];
+    var N = launches.length;
+
+    var rockets = [], bursts = [], sparks = [];
+    for (var q = 0; q < N; q++) {
+      var tx = W * spots[q][0], ty = H * spots[q][1];
+      var sx = W * (0.5 + (spots[q][0] - 0.5) * 0.3) + (Math.random() - 0.5) * 20;
+      rockets.push({
+        sx: sx, sy: H + 14, tx: tx, ty: ty,
+        launch: launches[q], flight: flights[q],
+        drift: (Math.random() - 0.5) * 26 * scale, // slight curved drift
+        hist: [], state: 'wait', pal: PALETTES[colors[q]], endT: 0
+      });
+    }
+
+    function explode(r, t) {
+      var n = (mobile ? 52 : 62) + ((Math.random() * 8) | 0);
+      var pal = r.pal;
+      var speedBase = (mobile ? 5.6 : 7.6) * scale;
       for (var i = 0; i < n; i++) {
-        var a = (Math.PI * 2 * i) / n + Math.random() * 0.2;
-        var sp = (2.2 + Math.random() * 4.4) * scale;
-        parts.push({ x: x, y: y, px: x, py: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, decay: 0.010 + Math.random() * 0.008, c: COLORS[(Math.random() * COLORS.length) | 0], r: 2.2 + Math.random() * 2.2, spark: Math.random() < 0.35 });
+        var a = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.22;
+        var sp = speedBase * (0.55 + Math.random() * 0.6);
+        var tone = Math.random();
+        sparks.push({
+          x: r.tx, y: r.ty, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          hist: [{ x: r.tx, y: r.ty }],
+          life: 1, decay: 0.0056 + Math.random() * 0.0034,
+          c: tone < 0.62 ? pal.main : tone < 0.86 ? pal.hot : pal.tip,
+          w: (2.0 + Math.random() * 1.4) * Math.max(0.8, scale),
+          tw: Math.random() < 0.45, born: t
+        });
       }
-      // little CSL logo hearts
-      var m = W < 520 ? 6 : 8;
-      for (var k = 0; k < m; k++) {
-        var ha = (Math.PI * 2 * k) / m + Math.random() * 0.5 - Math.PI / 2;
-        var hs = (2.6 + Math.random() * 3.2) * scale;
-        hearts.push({ x: x, y: y, vx: Math.cos(ha) * hs, vy: Math.sin(ha) * hs - 1.2, size: (24 + Math.random() * 22) * (W < 520 ? 0.8 : 1), rot: (Math.random() - 0.5) * 0.6, vr: (Math.random() - 0.5) * 0.05, born: null });
+      bursts.push({ x: r.tx, y: r.ty, t0: t, pal: pal, R: (mobile ? 120 : 165) * scale, heart: (mobile ? 36 + Math.random() * 8 : 44 + Math.random() * 10) });
+    }
+
+    var start = performance.now(), last = start, done = false, msgIn = false, firstBurst = Infinity, rafId = 0;
+
+    // click / tap anywhere clears the fireworks right away
+    function dismiss() { cleanup(); }
+    function cleanup() {
+      if (done) return;
+      done = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      cv.remove(); msg.remove();
+      window.removeEventListener('resize', size);
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('click', dismiss, true);
+    }
+    // short delay so the click/tap that closed the holiday card doesn't cancel the show
+    setTimeout(function () {
+      if (done) return;
+      document.addEventListener('pointerdown', dismiss, true);
+      document.addEventListener('click', dismiss, true);
+    }, 120);
+
+    function drawRocket(r, t, fadeAll) {
+      var u = Math.min(1, (t - r.launch) / r.flight);
+      var e = 1 - Math.pow(1 - u, 1.7); // fast launch, slowing as it climbs
+      var curve = Math.sin(u * Math.PI) * r.drift;
+      var rx = r.sx + (r.tx - r.sx) * e + curve;
+      var ry = r.sy + (r.ty - r.sy) * e;
+      r.hist.push({ x: rx, y: ry });
+      if (r.hist.length > 26) r.hist.shift();
+      // sparkling tail
+      ctx.lineCap = 'round';
+      for (var s = 1; s < r.hist.length; s++) {
+        var f = s / r.hist.length;
+        ctx.globalAlpha = f * 0.35 * fadeAll;
+        ctx.strokeStyle = '#ff9f1c';
+        ctx.lineWidth = (3 + 7 * f) * Math.max(0.8, scale);
+        ctx.beginPath(); ctx.moveTo(r.hist[s - 1].x, r.hist[s - 1].y); ctx.lineTo(r.hist[s].x, r.hist[s].y); ctx.stroke();
+        ctx.globalAlpha = f * fadeAll;
+        ctx.strokeStyle = f > 0.6 ? '#fff3bf' : '#f5a623';
+        ctx.lineWidth = (1.2 + 3.2 * f) * Math.max(0.8, scale);
+        ctx.beginPath(); ctx.moveTo(r.hist[s - 1].x, r.hist[s - 1].y); ctx.lineTo(r.hist[s].x, r.hist[s].y); ctx.stroke();
+      }
+      for (var sp = 0; sp < 3; sp++) {
+        ctx.globalAlpha = (0.3 + Math.random() * 0.65) * fadeAll;
+        ctx.fillStyle = Math.random() < 0.5 ? '#fff4c8' : '#ffbf47';
+        ctx.beginPath(); ctx.arc(rx + (Math.random() - 0.5) * 10, ry + 8 + Math.random() * 26, 0.7 + Math.random() * 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+      // bright glowing head
+      var hr = 13 * Math.max(0.8, scale);
+      var g = ctx.createRadialGradient(rx, ry, 0, rx, ry, hr);
+      g.addColorStop(0, 'rgba(255,255,245,1)'); g.addColorStop(0.3, 'rgba(255,214,90,.95)'); g.addColorStop(0.7, 'rgba(255,150,40,.35)'); g.addColorStop(1, 'rgba(255,150,40,0)');
+      ctx.globalAlpha = fadeAll; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(rx, ry, hr, 0, Math.PI * 2); ctx.fill();
+      if (u >= 1) { r.state = 'done'; r.endT = t; explode(r, t); if (t < firstBurst) firstBurst = t; }
+    }
+
+    function drawRocketTrailFade(r, t) {
+      var age = t - r.endT;
+      if (age > 420 || r.hist.length < 2) return;
+      var al = 1 - age / 420;
+      for (var s = 1; s < r.hist.length; s++) {
+        ctx.globalAlpha = (s / r.hist.length) * 0.45 * al;
+        ctx.strokeStyle = '#f2b632'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(r.hist[s - 1].x, r.hist[s - 1].y); ctx.lineTo(r.hist[s].x, r.hist[s].y); ctx.stroke();
       }
     }
 
-    // 4 rockets from the bottom toward upper-left, upper-center-left, upper-center-right, upper-right
-    var targets = [[0.15, 0.30], [0.38, 0.19], [0.62, 0.19], [0.85, 0.30]];
-    var starts = [0.24, 0.42, 0.58, 0.76];
-    if (!reduce) {
-      for (var q = 0; q < 4; q++) {
-        rockets.push({ sx: W * starts[q], sy: H + 14, tx: W * targets[q][0], ty: H * targets[q][1], delay: q % 2 ? 40 : 0, trail: [], burst: false, c: q % 2 ? '#ffd97a' : '#f2c14e' });
-      }
-    }
-
-    var start = performance.now(), last = start, done = false, msgIn = false;
     function frame(now) {
       var t = now - start;
       var dt = Math.min(2.5, Math.max(0.3, (now - last) / 16.67));
       last = now;
       ctx.clearRect(0, 0, W, H);
-      var fade = t > FADE_START ? Math.max(0, (DUR - 150 - t) / (DUR - 150 - FADE_START)) : 1;
+      var fadeAll = t > DUR - 700 ? Math.max(0, (DUR - 100 - t) / 600) : 1;
 
-      // message fades in as the rockets burst
-      if (!msgIn && t >= LAUNCH - 20) { msgIn = true; msg.classList.add('csl-in'); }
-      if (t >= DUR - 850 && !msg.classList.contains('csl-out')) msg.classList.add('csl-out');
-
-      // rockets
-      for (var i = 0; i < rockets.length; i++) {
-        var r = rockets[i];
-        if (r.burst) continue;
-        var u = Math.max(0, Math.min(1, (t - r.delay) / (LAUNCH - r.delay)));
-        var e = 1 - Math.pow(1 - u, 2.2); // fast launch, gentle arrival
-        var rx = r.sx + (r.tx - r.sx) * e;
-        var ry = r.sy + (r.ty - r.sy) * e;
-        if (t >= r.delay) {
-          r.trail.push({ x: rx, y: ry });
-          if (r.trail.length > 16) r.trail.shift();
-          // sparkling tail
-          for (var s = 1; s < r.trail.length; s++) {
-            var p0 = r.trail[s - 1], p1 = r.trail[s];
-            ctx.globalAlpha = (s / r.trail.length) * 0.85;
-            ctx.strokeStyle = s % 3 === 0 ? '#e63950' : '#ffd97a';
-            ctx.lineWidth = 1 + 2.4 * (s / r.trail.length);
-            ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-          }
-          for (var sp2 = 0; sp2 < 2; sp2++) {
-            ctx.globalAlpha = 0.35 + Math.random() * 0.6;
-            ctx.fillStyle = Math.random() < 0.5 ? '#fff4c8' : '#f2c14e';
-            ctx.beginPath(); ctx.arc(rx + (Math.random() - 0.5) * 12, ry + 6 + Math.random() * 22, 0.8 + Math.random() * 1.6, 0, Math.PI * 2); ctx.fill();
-          }
-          // glowing head
-          var g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 11);
-          g.addColorStop(0, 'rgba(255,250,230,1)'); g.addColorStop(0.35, 'rgba(242,193,78,.85)'); g.addColorStop(1, 'rgba(242,193,78,0)');
-          ctx.globalAlpha = 1; ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(rx, ry, 11, 0, Math.PI * 2); ctx.fill();
+      // rockets: staggered, one at a time
+      if (!reduce) {
+        for (var i = 0; i < rockets.length; i++) {
+          var r = rockets[i];
+          if (r.state === 'wait' && t >= r.launch) r.state = 'fly';
+          if (r.state === 'fly') drawRocket(r, t, fadeAll);
+          else if (r.state === 'done') drawRocketTrailFade(r, t);
         }
-        if (u >= 1) { r.burst = true; burst(r.tx, r.ty); }
+      } else if (!bursts.length) {
+        for (var z = 0; z < rockets.length; z++) explode(rockets[z], 0);
+        firstBurst = 0;
       }
 
-      // sparkles
-      for (var j = parts.length - 1; j >= 0; j--) {
-        var p = parts[j];
-        p.vy += 0.035 * dt; p.vx *= Math.pow(0.985, dt); p.vy *= Math.pow(0.985, dt);
-        p.px = p.x; p.py = p.y; p.x += p.vx * dt; p.y += p.vy * dt;
+      // soft dark glow behind each burst (local, not whole page)
+      for (var b = 0; b < bursts.length; b++) {
+        var bu = bursts[b];
+        var age = t - bu.t0;
+        var bl = Math.max(0, 1 - age / 2500);
+        if (bl <= 0) continue;
+        var haloR = bu.R * 1.15;
+        var hg = ctx.createRadialGradient(bu.x, bu.y, 0, bu.x, bu.y, haloR);
+        hg.addColorStop(0, 'rgba(10,14,30,' + (0.40 * bl * fadeAll).toFixed(3) + ')');
+        hg.addColorStop(0.5, 'rgba(10,14,30,' + (0.20 * bl * fadeAll).toFixed(3) + ')');
+        hg.addColorStop(1, 'rgba(10,14,30,0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = hg;
+        ctx.beginPath(); ctx.arc(bu.x, bu.y, haloR, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // sparks with curved fading trails
+      ctx.lineCap = 'round';
+      for (var j = sparks.length - 1; j >= 0; j--) {
+        var p = sparks[j];
+        var drag = Math.pow(0.966, dt);
+        p.vx *= drag; p.vy *= drag;
+        p.vy += 0.048 * dt * scale; // gentle gravity droop
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.hist.push({ x: p.x, y: p.y });
+        if (p.hist.length > 16) p.hist.shift();
         p.life -= p.decay * dt;
-        if (p.life <= 0) { parts.splice(j, 1); continue; }
-        var al = fade * Math.max(0, p.life) * (p.spark && ((now / 60) | 0) % 2 ? 0.5 : 1);
-        var rr = p.r * (0.55 + p.life * 0.45);
-        ctx.strokeStyle = p.c; ctx.lineCap = 'round';
-        ctx.globalAlpha = al * 0.55; ctx.lineWidth = rr * 1.1;
-        ctx.beginPath(); ctx.moveTo(p.px - p.vx * 2.2, p.py - p.vy * 2.2); ctx.lineTo(p.x, p.y); ctx.stroke();
-        ctx.globalAlpha = al * 0.28; ctx.fillStyle = p.c;
-        ctx.beginPath(); ctx.arc(p.x, p.y, rr * 2.1, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = al; ctx.fillStyle = p.c;
-        ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = al * 0.8; ctx.fillStyle = '#fffdf2';
-        ctx.beginPath(); ctx.arc(p.x, p.y, rr * 0.4, 0, Math.PI * 2); ctx.fill();
+        if (p.life <= 0) { sparks.splice(j, 1); continue; }
+        var al = fadeAll * Math.max(0, Math.min(1, p.life * 1.25));
+        var twinkle = p.tw && p.life < 0.55 && ((now / 55 + j) | 0) % 2 ? 0.35 : 1;
+        al *= twinkle;
+        // trail segments fading toward the tail
+        var hn = p.hist.length;
+        for (var k = 1; k < hn; k++) {
+          var seg = k / hn;
+          ctx.globalAlpha = al * seg * 0.9;
+          ctx.strokeStyle = p.c;
+          ctx.lineWidth = p.w * (0.45 + 0.55 * seg) * (0.65 + 0.35 * p.life);
+          ctx.beginPath(); ctx.moveTo(p.hist[k - 1].x, p.hist[k - 1].y); ctx.lineTo(p.hist[k].x, p.hist[k].y); ctx.stroke();
+        }
+        // glowing head
+        ctx.globalAlpha = al * 0.35;
+        ctx.fillStyle = p.c;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.w * 1.9, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = al;
+        ctx.fillStyle = p.life > 0.6 ? '#fff6dc' : p.c;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.w * 0.75, 0, Math.PI * 2); ctx.fill();
+        // crackle / glitter near the end
+        if (p.life < 0.4 && Math.random() < 0.25) {
+          ctx.globalAlpha = al * 0.9;
+          ctx.fillStyle = '#fff3c4';
+          ctx.beginPath(); ctx.arc(p.x + (Math.random() - 0.5) * 9, p.y + (Math.random() - 0.5) * 9, 0.6 + Math.random() * 0.9, 0, Math.PI * 2); ctx.fill();
+        }
       }
 
-      // little CSL logo hearts
+      // initial flash + exactly ONE CSL logo heart at the center of each burst
       var ready = heartImg && heartImg.complete && heartImg.naturalWidth > 0;
-      for (var h = hearts.length - 1; h >= 0; h--) {
-        var hh = hearts[h];
-        hh.vy += 0.075 * dt;
-        hh.vx *= Math.pow(0.982, dt); hh.vy *= Math.pow(0.992, dt);
-        hh.x += hh.vx * dt; hh.y += hh.vy * dt;
-        hh.rot += hh.vr * dt;
-        var age = t - LAUNCH;
-        var pop = Math.min(1, Math.max(0, age / 220));
-        pop = 1 - Math.pow(1 - pop, 3);
-        var sz = hh.size * (0.35 + 0.65 * pop) * (0.85 + 0.15 * fade);
-        if (!ready || fade <= 0) continue;
+      for (var c = 0; c < bursts.length; c++) {
+        var bb = bursts[c];
+        var bage = t - bb.t0;
+        var life = Math.max(0, 1 - bage / 2500);
+        if (life <= 0) continue;
+        // bright radial flash
+        if (bage < 260) {
+          var fa = (1 - bage / 260) * fadeAll;
+          var fr = bb.R * (0.18 + 0.3 * (bage / 260));
+          var fg = ctx.createRadialGradient(bb.x, bb.y, 0, bb.x, bb.y, fr);
+          fg.addColorStop(0, 'rgba(255,255,245,' + (0.95 * fa).toFixed(3) + ')');
+          fg.addColorStop(0.35, bb.pal.glow + (0.7 * fa).toFixed(3) + ')');
+          fg.addColorStop(1, bb.pal.glow + '0)');
+          ctx.globalAlpha = 1; ctx.fillStyle = fg;
+          ctx.beginPath(); ctx.arc(bb.x, bb.y, fr, 0, Math.PI * 2); ctx.fill();
+        }
+        if (!ready) continue;
+        var pop = 1 - Math.pow(1 - Math.min(1, bage / 300), 3);
+        var bounce = bage < 420 ? 1 + 0.12 * Math.sin(Math.min(1, bage / 420) * Math.PI) : 1;
+        var sz = bb.heart * (0.25 + 0.75 * pop) * bounce;
+        var sh = sz * heartImg.naturalHeight / heartImg.naturalWidth;
+        var ha = fadeAll * (life < 0.45 ? life / 0.45 : 1) * Math.min(1, pop * 1.5);
+        // gentle glow behind the logo
+        var gr = sz * 0.95;
+        var gg = ctx.createRadialGradient(bb.x, bb.y, 0, bb.x, bb.y, gr);
+        gg.addColorStop(0, bb.pal.halo + (0.55 * ha).toFixed(3) + ')');
+        gg.addColorStop(1, bb.pal.halo + '0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = gg;
+        ctx.beginPath(); ctx.arc(bb.x, bb.y, gr, 0, Math.PI * 2); ctx.fill();
         ctx.save();
-        ctx.globalAlpha = fade * Math.min(1, pop * 1.5);
-        ctx.translate(hh.x, hh.y);
-        ctx.rotate(hh.rot);
-        ctx.shadowColor = 'rgba(242,193,78,.55)'; ctx.shadowBlur = 8;
-        ctx.drawImage(heartImg, -sz / 2, -sz * heartImg.naturalHeight / heartImg.naturalWidth / 2, sz, sz * heartImg.naturalHeight / heartImg.naturalWidth);
+        ctx.globalAlpha = ha;
+        ctx.shadowColor = 'rgba(255,226,140,.9)'; ctx.shadowBlur = 10;
+        ctx.drawImage(heartImg, bb.x - sz / 2, bb.y - sh / 2, sz, sh);
         ctx.restore();
       }
       ctx.globalAlpha = 1;
 
-      if (t < DUR) { requestAnimationFrame(frame); }
-      else if (!done) { done = true; cv.remove(); msg.remove(); window.removeEventListener('resize', size); }
+      if (!msgIn && t >= firstBurst - 20) { msgIn = true; msg.classList.add('csl-in'); }
+      if (t >= DUR - 800 && !msg.classList.contains('csl-out')) msg.classList.add('csl-out');
+
+      if (done) return;
+      if (t < DUR) { rafId = requestAnimationFrame(frame); }
+      else cleanup();
     }
     window.addEventListener('resize', size);
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
 
   var lastRun = 0;
