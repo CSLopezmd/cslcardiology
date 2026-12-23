@@ -10,12 +10,12 @@
 
   var css = [
     '#csl-holiday-overlay{position:fixed;inset:0;z-index:99990;display:flex;align-items:center;justify-content:center;background:rgba(12,20,40,.62);padding:16px;box-sizing:border-box;animation:cslHolFade .35s ease both}',
-    '#csl-holiday-card{position:relative;max-width:min(400px,88vw);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.45);background:#fff;padding:6px;line-height:0;animation:cslHolPop .4s cubic-bezier(.2,.9,.3,1.2) both}',
-    '#csl-holiday-card img{display:block;max-width:100%;max-height:80vh;width:auto;height:auto;object-fit:contain;border-radius:12px}',
+    '#csl-holiday-card{position:relative;max-width:min(680px,90vw);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.45);background:#fff;padding:6px;line-height:0;animation:cslHolPop .4s cubic-bezier(.2,.9,.3,1.2) both}',
+    '#csl-holiday-card img{display:block;max-width:100%;max-height:88vh;width:auto;height:auto;object-fit:contain;border-radius:12px}',
     '#csl-holiday-close{position:absolute;top:-16px;right:-16px;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:#9b1c2e;color:#fff;font:700 28px/40px Arial,Helvetica,sans-serif;text-align:center;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.4);padding:0;-webkit-tap-highlight-color:transparent}',
     '#csl-holiday-close:hover,#csl-holiday-close:focus{background:#c8102e;outline:3px solid #f2c14e;outline-offset:2px}',
     '#csl-holiday-fx{position:fixed;inset:0;z-index:99995;pointer-events:none;width:100%;height:100%}',
-    '#csl-holiday-msg{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%) scale(.85);z-index:99996;pointer-events:none;white-space:nowrap;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;font-size:clamp(22px,5.2vw,46px);color:#f7d77a;padding:.45em 1em;border-radius:999px;background:rgba(14,26,56,.82);border:2px solid rgba(242,193,78,.85);box-shadow:0 0 28px rgba(242,193,78,.55),0 6px 22px rgba(0,0,0,.45);text-shadow:0 2px 4px rgba(0,0,0,.7),0 0 12px rgba(242,193,78,.6);opacity:0;transition:opacity .45s ease,transform .6s cubic-bezier(.2,.9,.3,1.2)}',
+    '#csl-holiday-msg{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%) scale(.85);z-index:99996;pointer-events:none;white-space:nowrap;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;font-size:clamp(24px,5.2vw,56px);color:#f7d77a;padding:.45em 1em;border-radius:999px;background:rgba(14,26,56,.82);border:2px solid rgba(242,193,78,.85);box-shadow:0 0 28px rgba(242,193,78,.55),0 6px 22px rgba(0,0,0,.45);text-shadow:0 2px 4px rgba(0,0,0,.7),0 0 12px rgba(242,193,78,.6);opacity:0;transition:opacity .45s ease,transform .6s cubic-bezier(.2,.9,.3,1.2)}',
     '#csl-holiday-msg.csl-in{opacity:1;transform:translate(-50%,-50%) scale(1)}',
     '#csl-holiday-msg.csl-out{opacity:0;transform:translate(-50%,-58%) scale(1.04);transition:opacity .9s ease,transform 1s ease}',
     '@keyframes cslHolFade{from{opacity:0}to{opacity:1}}',
@@ -115,7 +115,7 @@
 
     var DUR = 5800;            // everything removed by ~5.8s
     var mobile = W < 520;
-    var scale = Math.min(1.2, Math.max(0.62, Math.min(W / 1000, H / 700) * 1.15));
+    var scale = mobile ? Math.max(0.68, Math.min(1.0, Math.min(W / 500, H / 700))) : Math.min(2.1, Math.max(1.35, Math.min(W / 900, H / 650) * 1.45));
 
     // red, yellow, gold only
     var PALETTES = {
@@ -147,9 +147,9 @@
     }
 
     function explode(r, t) {
-      var n = (mobile ? 52 : 62) + ((Math.random() * 8) | 0);
+      var n = (mobile ? 52 : 76) + ((Math.random() * 10) | 0);
       var pal = r.pal;
-      var speedBase = (mobile ? 5.6 : 7.6) * scale;
+      var speedBase = (mobile ? 5.6 : 9.4) * scale;
       for (var i = 0; i < n; i++) {
         var a = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.22;
         var sp = speedBase * (0.55 + Math.random() * 0.6);
@@ -163,7 +163,7 @@
           tw: Math.random() < 0.45, born: t
         });
       }
-      bursts.push({ x: r.tx, y: r.ty, t0: t, pal: pal, R: (mobile ? 120 : 165) * scale, heart: (mobile ? 36 + Math.random() * 8 : 44 + Math.random() * 10) });
+      bursts.push({ x: r.tx, y: r.ty, t0: t, pal: pal, R: (mobile ? 120 : 230) * scale, heart: (mobile ? 36 + Math.random() * 8 : (66 + Math.random() * 14) * Math.min(1.3, scale / 1.35)) });
     }
 
     var start = performance.now(), last = start, done = false, msgIn = false, firstBurst = Infinity, rafId = 0;
