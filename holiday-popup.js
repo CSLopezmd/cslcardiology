@@ -57,6 +57,7 @@
   function showPopup(idx) {
     if (overlay) { overlay.parentNode && overlay.parentNode.removeChild(overlay); overlay = null; }
     injectCss();
+    preloadHeart();
     lastFocus = document.activeElement;
     overlay = document.createElement('div');
     overlay.id = 'csl-holiday-overlay';
@@ -84,8 +85,18 @@
     try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); }
   }
 
+  var HEART_SRC = 'images/csl-logo-heart.png';
+  var heartImg = null;
+  function preloadHeart() {
+    if (heartImg) return;
+    heartImg = new Image();
+    heartImg.decoding = 'async';
+    heartImg.src = HEART_SRC;
+  }
+
   function fireworks() {
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    preloadHeart();
     var cv = document.createElement('canvas');
     cv.id = 'csl-holiday-fx';
     cv.setAttribute('aria-hidden', 'true');
@@ -95,55 +106,98 @@
     msg.textContent = 'Happy New Year 2027!';
     document.body.appendChild(cv);
     document.body.appendChild(msg);
-    requestAnimationFrame(function () { msg.classList.add('csl-in'); });
 
     var ctx = cv.getContext('2d');
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var W = window.innerWidth, H = window.innerHeight;
     function size() { W = window.innerWidth; H = window.innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
     size();
-    var COLORS = ['#f2c14e', '#ffd97a', '#c8102e', '#9b1c2e', '#ffffff', '#1f3a6e', '#f5e6c8', '#ffe9b0'];
-    var parts = [], rockets = [];
-    function burst(x, y, n, power) {
+
+    var COLORS = ['#f2c14e', '#ffd97a', '#c8102e', '#e63950', '#ffffff', '#f5e6c8', '#ffe9b0', '#1f3a6e'];
+    var LAUNCH = 450;          // phase 1: rockets shoot up (ms)
+    var DUR = 2900;            // everything gone by ~2.9s
+    var FADE_START = 2050;     // hearts + sparkles begin to dissipate
+    var parts = [], hearts = [], rockets = [];
+    var scale = Math.min(1.15, Math.max(0.7, Math.min(W, H) / 750));
+
+    function burst(x, y) {
+      // warm sparkle spray with trails
+      var n = 46;
       for (var i = 0; i < n; i++) {
         var a = (Math.PI * 2 * i) / n + Math.random() * 0.2;
-        var sp = (3.2 + Math.random() * 5.2) * power * Math.min(1.4, Math.max(0.75, Math.min(W, H * 1.3) / 800));
-        parts.push({ x: x, y: y, px: x, py: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, decay: 0.007 + Math.random() * 0.007, c: COLORS[(Math.random() * COLORS.length) | 0], r: 2.8 + Math.random() * 2.4, spark: Math.random() < 0.3 });
+        var sp = (2.2 + Math.random() * 4.4) * scale;
+        parts.push({ x: x, y: y, px: x, py: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, decay: 0.010 + Math.random() * 0.008, c: COLORS[(Math.random() * COLORS.length) | 0], r: 2.2 + Math.random() * 2.2, spark: Math.random() < 0.35 });
+      }
+      // little CSL logo hearts
+      var m = W < 520 ? 6 : 8;
+      for (var k = 0; k < m; k++) {
+        var ha = (Math.PI * 2 * k) / m + Math.random() * 0.5 - Math.PI / 2;
+        var hs = (2.6 + Math.random() * 3.2) * scale;
+        hearts.push({ x: x, y: y, vx: Math.cos(ha) * hs, vy: Math.sin(ha) * hs - 1.2, size: (24 + Math.random() * 22) * (W < 520 ? 0.8 : 1), rot: (Math.random() - 0.5) * 0.6, vr: (Math.random() - 0.5) * 0.05, born: null });
       }
     }
-    function launch(tx, ty, delay) { rockets.push({ x: tx + (Math.random() - 0.5) * 40, y: H + 10, tx: tx, ty: ty, t: -delay }); }
-    var cx = W / 2, cy = H * 0.46;
+
+    // 4 rockets from the bottom toward upper-left, upper-center-left, upper-center-right, upper-right
+    var targets = [[0.15, 0.30], [0.38, 0.19], [0.62, 0.19], [0.85, 0.30]];
+    var starts = [0.24, 0.42, 0.58, 0.76];
     if (!reduce) {
-      burst(W * 0.18, H * 0.36, 80, 1.25);
-      burst(W * 0.82, H * 0.34, 80, 1.25);
-      burst(cx, H * 0.17, 64, 1.0);
-      launch(W * 0.30, H * 0.74, 8);
-      launch(W * 0.72, H * 0.76, 14);
-      launch(W * 0.50, H * 0.84, 22);
-      launch(W * 0.12, H * 0.66, 28);
-      launch(W * 0.88, H * 0.64, 32);
+      for (var q = 0; q < 4; q++) {
+        rockets.push({ sx: W * starts[q], sy: H + 14, tx: W * targets[q][0], ty: H * targets[q][1], delay: q % 2 ? 40 : 0, trail: [], burst: false, c: q % 2 ? '#ffd97a' : '#f2c14e' });
+      }
     }
-    var DUR = 2400, start = performance.now(), done = false;
+
+    var start = performance.now(), last = start, done = false, msgIn = false;
     function frame(now) {
       var t = now - start;
+      var dt = Math.min(2.5, Math.max(0.3, (now - last) / 16.67));
+      last = now;
       ctx.clearRect(0, 0, W, H);
-      var fade = t > DUR - 900 ? Math.max(0, (DUR - t) / 900) : 1;
-      ctx.globalAlpha = fade;
-      for (var i = rockets.length - 1; i >= 0; i--) {
+      var fade = t > FADE_START ? Math.max(0, (DUR - 150 - t) / (DUR - 150 - FADE_START)) : 1;
+
+      // message fades in as the rockets burst
+      if (!msgIn && t >= LAUNCH - 20) { msgIn = true; msg.classList.add('csl-in'); }
+      if (t >= DUR - 850 && !msg.classList.contains('csl-out')) msg.classList.add('csl-out');
+
+      // rockets
+      for (var i = 0; i < rockets.length; i++) {
         var r = rockets[i];
-        r.t++;
-        if (r.t < 0) continue;
-        r.y += (r.ty - r.y) * 0.12 - 1;
-        r.x += (r.tx - r.x) * 0.12;
-        ctx.fillStyle = '#ffe9b0';
-        ctx.beginPath(); ctx.arc(r.x, r.y, 2.2, 0, Math.PI * 2); ctx.fill();
-        if (Math.abs(r.y - r.ty) < 6) { burst(r.tx, r.ty, 70, 1.15); rockets.splice(i, 1); }
+        if (r.burst) continue;
+        var u = Math.max(0, Math.min(1, (t - r.delay) / (LAUNCH - r.delay)));
+        var e = 1 - Math.pow(1 - u, 2.2); // fast launch, gentle arrival
+        var rx = r.sx + (r.tx - r.sx) * e;
+        var ry = r.sy + (r.ty - r.sy) * e;
+        if (t >= r.delay) {
+          r.trail.push({ x: rx, y: ry });
+          if (r.trail.length > 16) r.trail.shift();
+          // sparkling tail
+          for (var s = 1; s < r.trail.length; s++) {
+            var p0 = r.trail[s - 1], p1 = r.trail[s];
+            ctx.globalAlpha = (s / r.trail.length) * 0.85;
+            ctx.strokeStyle = s % 3 === 0 ? '#e63950' : '#ffd97a';
+            ctx.lineWidth = 1 + 2.4 * (s / r.trail.length);
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+          }
+          for (var sp2 = 0; sp2 < 2; sp2++) {
+            ctx.globalAlpha = 0.35 + Math.random() * 0.6;
+            ctx.fillStyle = Math.random() < 0.5 ? '#fff4c8' : '#f2c14e';
+            ctx.beginPath(); ctx.arc(rx + (Math.random() - 0.5) * 12, ry + 6 + Math.random() * 22, 0.8 + Math.random() * 1.6, 0, Math.PI * 2); ctx.fill();
+          }
+          // glowing head
+          var g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 11);
+          g.addColorStop(0, 'rgba(255,250,230,1)'); g.addColorStop(0.35, 'rgba(242,193,78,.85)'); g.addColorStop(1, 'rgba(242,193,78,0)');
+          ctx.globalAlpha = 1; ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(rx, ry, 11, 0, Math.PI * 2); ctx.fill();
+        }
+        if (u >= 1) { r.burst = true; burst(r.tx, r.ty); }
       }
+
+      // sparkles
       for (var j = parts.length - 1; j >= 0; j--) {
         var p = parts[j];
-        p.vy += 0.035; p.vx *= 0.985; p.vy *= 0.985;
-        p.px = p.x; p.py = p.y; p.x += p.vx; p.y += p.vy;
-        p.life -= p.decay;
+        p.vy += 0.035 * dt; p.vx *= Math.pow(0.985, dt); p.vy *= Math.pow(0.985, dt);
+        p.px = p.x; p.py = p.y; p.x += p.vx * dt; p.y += p.vy * dt;
+        p.life -= p.decay * dt;
         if (p.life <= 0) { parts.splice(j, 1); continue; }
         var al = fade * Math.max(0, p.life) * (p.spark && ((now / 60) | 0) % 2 ? 0.5 : 1);
         var rr = p.r * (0.55 + p.life * 0.45);
@@ -157,8 +211,30 @@
         ctx.globalAlpha = al * 0.8; ctx.fillStyle = '#fffdf2';
         ctx.beginPath(); ctx.arc(p.x, p.y, rr * 0.4, 0, Math.PI * 2); ctx.fill();
       }
+
+      // little CSL logo hearts
+      var ready = heartImg && heartImg.complete && heartImg.naturalWidth > 0;
+      for (var h = hearts.length - 1; h >= 0; h--) {
+        var hh = hearts[h];
+        hh.vy += 0.075 * dt;
+        hh.vx *= Math.pow(0.982, dt); hh.vy *= Math.pow(0.992, dt);
+        hh.x += hh.vx * dt; hh.y += hh.vy * dt;
+        hh.rot += hh.vr * dt;
+        var age = t - LAUNCH;
+        var pop = Math.min(1, Math.max(0, age / 220));
+        pop = 1 - Math.pow(1 - pop, 3);
+        var sz = hh.size * (0.35 + 0.65 * pop) * (0.85 + 0.15 * fade);
+        if (!ready || fade <= 0) continue;
+        ctx.save();
+        ctx.globalAlpha = fade * Math.min(1, pop * 1.5);
+        ctx.translate(hh.x, hh.y);
+        ctx.rotate(hh.rot);
+        ctx.shadowColor = 'rgba(242,193,78,.55)'; ctx.shadowBlur = 8;
+        ctx.drawImage(heartImg, -sz / 2, -sz * heartImg.naturalHeight / heartImg.naturalWidth / 2, sz, sz * heartImg.naturalHeight / heartImg.naturalWidth);
+        ctx.restore();
+      }
       ctx.globalAlpha = 1;
-      if (t >= DUR - 950 && !msg.classList.contains('csl-out')) msg.classList.add('csl-out');
+
       if (t < DUR) { requestAnimationFrame(frame); }
       else if (!done) { done = true; cv.remove(); msg.remove(); window.removeEventListener('resize', size); }
     }
